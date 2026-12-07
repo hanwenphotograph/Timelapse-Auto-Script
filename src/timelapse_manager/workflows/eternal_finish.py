@@ -33,6 +33,8 @@ class EternalBatchFinisher:
         batch_dir: Path,
         score_decision: Any,
     ) -> Path | None:
+        if score_decision is not None:
+            batch_dir = score_decision.work_dir
         if not self._cleanup(sequence, batch_dir, score_decision):
             return None
         self._check_disk(batch_dir)
@@ -81,8 +83,9 @@ class EternalBatchFinisher:
         batch_dir: Path,
         score_decision: Any,
     ) -> Path:
-        if score_decision in (None, False) or not score_decision.result.has_sunset:
+        if score_decision is None or not score_decision.retained_hdr:
             return batch_dir
+        assert score_decision.result is not None
         score = int(score_decision.result.max_score)
         try:
             with self.album_lock:

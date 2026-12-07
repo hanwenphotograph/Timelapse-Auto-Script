@@ -49,17 +49,35 @@ class SunsetScoreIntegrationTests(SunsetScoreIntegrationTestCase):
         self.assertTrue((work_dir / "hdr_enfuse" / "frame-0001.jpg").exists())
         self.assertTrue((work_dir / "hdr_video" / "timelapse.mp4").exists())
 
-    def test_scoring_failure_fails_task_and_preserves_hdr(self) -> None:
+    def test_scoring_process_failure_labels_unscored_and_cleans(self) -> None:
         state, work_dir, log = self._run_scheduled(
             {"FAKE_SUNSET_EXIT_CODE": "7"},
             keep_directories=["hdr_video"],
         )
 
-        self.assertEqual(state["status"], "failed", state)
-        self.assertTrue((work_dir / "hdr_enfuse" / "frame-0001.jpg").exists())
+        self.assertEqual(state["status"], "completed", state)
+        self.assertTrue(work_dir.name.endswith("-UNSCORED"))
+        self.assertFalse((work_dir / "hdr_enfuse").exists())
+        self.assertTrue((work_dir / "hdr_video" / "timelapse.mp4").exists())
         self.assertIn("SunsetScore 常驻服务启动失败，退出码=7", log)
 
-    def test_partial_negative_score_fails_and_preserves_hdr(self) -> None:
+    def test_all_samples_failed_labels_unscored_before_delayed_cleanup(self) -> None:
+        project = load_yaml(self.paths.config_file)
+        project["sunset_score"]["non_sunset_retention_days"] = 2
+        save_yaml(self.paths.config_file, project)
+        self.service.reload()
+        state, work_dir, log = self._run_scheduled(
+            {"FAKE_SUNSET_FAILED_INDEXES": "1,2"},
+            keep_directories=["hdr_video"],
+        )
+        self.assertEqual(state["status"], "completed", state)
+        self.assertTrue(work_dir.name.endswith("-UNSCORED"))
+        self.assertTrue(
+            (work_dir / "hdr_enfuse" / ".timelapse-hdr-enfuse-delete").is_file()
+        )
+        self.assertIn("已标记 UNSCORED", log)
+
+    def test_partial_negative_score_uses_successes_and_cleans(self) -> None:
         state, work_dir, log = self._run_scheduled(
             {
                 "FAKE_CAMERA_ROUNDS": "3",
@@ -68,9 +86,26 @@ class SunsetScoreIntegrationTests(SunsetScoreIntegrationTestCase):
             }
         )
 
-        self.assertEqual(state["status"], "failed", state)
+        self.assertEqual(state["status"], "completed", state)
+        self.assertFalse((work_dir / "hdr_enfuse").exists())
+        self.assertTrue((work_dir / "hdr_video" / "timelapse.mp4").exists())
+        self.assertFalse(work_dir.name.endswith("-UNSCORED"))
+        self.assertIn("沿用 2 张成功评分", log)
+
+    def test_partial_positive_score_keeps_hdr_and_labels_sunset(self) -> None:
+        state, work_dir, log = self._run_scheduled(
+            {
+                "FAKE_CAMERA_ROUNDS": "3",
+                "FAKE_SUNSET_SCORES": "4",
+                "FAKE_SUNSET_FAILED_INDEXES": "2",
+            },
+            keep_directories=["hdr_video"],
+        )
+        self.assertEqual(state["status"], "completed", state)
+        self.assertTrue(work_dir.name.endswith("-S4"))
         self.assertTrue((work_dir / "hdr_enfuse" / "frame-0001.jpg").exists())
-        self.assertIn("结果不足以安全删图", log)
+        self.assertEqual(list(work_dir.glob("*.jpg")), [])
+        self.assertIn("沿用 2 张成功评分", log)
 
     def test_unavailable_scorer_preserves_legacy_flow(self) -> None:
         project = load_yaml(self.paths.config_file)

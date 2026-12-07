@@ -11,7 +11,10 @@ from timelapse_manager.io_utils import load_yaml, save_yaml
 
 
 _DATE_ALBUM = re.compile(r"^(?P<base>\d{4}-\d{2}-\d{2})(?:-S(?P<score>[0-5]))?$")
-_TIME_ALBUM = re.compile(r"^(?P<base>\d{4}-\d{4}(?:-\d+)?)(?:-S(?P<score>[0-5]))?$")
+_TIME_ALBUM = re.compile(
+    r"^(?P<base>\d{4}-\d{4}(?:-\d+)?)(?:-S(?P<score>[0-5])|-UNSCORED)?$"
+)
+_UNSCORED_SUFFIX = "-UNSCORED"
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +96,29 @@ def label_sunset_album(
         date_target,
         score,
     )
+
+
+def unscored_album_path(work_dir: Path) -> Path:
+    if work_dir.name.endswith(_UNSCORED_SUFFIX):
+        return work_dir
+    match = _TIME_ALBUM.fullmatch(work_dir.name)
+    name = match.group("base") if match else work_dir.name
+    return work_dir.with_name(f"{name}{_UNSCORED_SUFFIX}")
+
+
+def label_unscored_album(work_dir: Path, protected_paths: set[Path]) -> Path:
+    source = work_dir.expanduser()
+    if source.is_symlink() or source.parent.is_symlink() or not source.is_dir():
+        raise TaskError(f"无法标记不安全的未评分相册：{source}")
+    source = source.resolve()
+    protected = {Path.home().resolve(), *(path.resolve() for path in protected_paths)}
+    if len(source.parts) < 3 or any(path.is_relative_to(source) for path in protected):
+        raise TaskError(f"无法标记受保护的未评分相册：{source}")
+    target = unscored_album_path(source)
+    if source != target:
+        _require_available(target)
+        source.rename(target)
+    return target
 
 
 def rewrite_eternal_album_paths(

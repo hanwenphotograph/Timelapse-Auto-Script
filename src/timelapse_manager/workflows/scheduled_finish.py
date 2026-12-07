@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,9 @@ class ScheduledFinisher:
             else:
                 if score_decision is not None:
                     protect_hdr = score_decision.retained_hdr
+                    if spec.work_dir != score_decision.work_dir:
+                        spec = replace(spec, work_dir=score_decision.work_dir)
+                        self.runtime.set_progress(album_path=str(spec.work_dir))
 
         if not self._cleanup(
             spec,
@@ -119,8 +123,9 @@ class ScheduledFinisher:
             )
 
     def _label_album(self, work_dir: Path, score_decision: Any) -> Path:
-        if score_decision is None or not score_decision.result.has_sunset:
+        if score_decision is None or not score_decision.retained_hdr:
             return work_dir
+        assert score_decision.result is not None
         score = int(score_decision.result.max_score)
         renamed = label_sunset_album(work_dir, self.runtime.auto_root, score)
         if renamed is None:

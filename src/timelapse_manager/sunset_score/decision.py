@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import NoReturn, TYPE_CHECKING
+from typing import TYPE_CHECKING
 
+from timelapse_manager.album_naming import label_unscored_album
 from timelapse_manager.errors import TaskError
 from timelapse_manager.maintenance import (
     mark_hdr_for_deletion,
@@ -24,13 +25,6 @@ def apply_score_result(
     result: StoredScore,
     highest_path: Path,
 ) -> SunsetScoreDecision:
-    if result.failed_count and not result.has_sunset:
-        fail_score(
-            runtime,
-            label,
-            f"{result.failed_count} 张采样照片评分失败且未检测到晚霞，结果不足以安全删图",
-        )
-
     retention_days = runtime.project["sunset_score"]["non_sunset_retention_days"]
     if result.has_sunset:
         action = "保留 hdr_enfuse"
@@ -38,6 +32,11 @@ def apply_score_result(
         action = f"标记 hdr_enfuse，保留 {retention_days} 天"
     else:
         action = "立即删除 hdr_enfuse"
+    if result.failed_count:
+        runtime.log(
+            f"晚霞评分部分失败：{label}；沿用 {result.successful_count} 张成功评分"
+            f"（失败 {result.failed_count} 张）"
+        )
     summary = _summary(label, hdr_dir, result, action)
     runtime.log(summary)
     runtime.webhook.notify("sunset-score-result", summary)
@@ -55,25 +54,41 @@ def apply_score_result(
     if result.has_sunset:
         runtime.log(f"检测到晚霞，保留 HDR 照片目录：{hdr_dir}")
     else:
-        try:
-            marker = mark_hdr_for_deletion(hdr_dir)
-        except (OSError, TaskError) as exc:
-            raise TaskError(f"无法标记无晚霞 HDR 目录 {hdr_dir}：{exc}") from exc
-        if retention_days == 0:
-            process_deferred_hdr_deletions(hdr_dir, runtime.log, retention_days=0)
-        else:
-            runtime.log(
-                f"未检测到晚霞，已标记 HDR 照片目录延迟删除：{marker}；"
-                f"保留 {retention_days} 天"
-            )
-    return SunsetScoreDecision(result, highest_path, result.has_sunset)
+        _apply_hdr_retention(runtime, hdr_dir, retention_days)
+    return SunsetScoreDecision(result, highest_path, result.has_sunset, work_dir)
 
 
-def fail_score(runtime: TaskRuntime, label: str, reason: str) -> NoReturn:
-    message = f"晚霞评分失败：{label}；{reason}；已保留 HDR 照片"
+def apply_unscored_result(
+    runtime: TaskRuntime, work_dir: Path, label: str, reason: str
+) -> SunsetScoreDecision:
+    try:
+        work_dir = label_unscored_album(
+            work_dir, {runtime.auto_root, runtime.paths.root}
+        )
+    except OSError as exc:
+        raise TaskError(f"无法标记未评分相册 {work_dir}：{exc}") from exc
+    message = f"晚霞评分无可用结果：{label}；{reason}；已标记 UNSCORED：{work_dir}"
     runtime.log(message)
     runtime.webhook.notify("sunset-score-result", message)
-    raise TaskError(reason)
+    hdr_dir = work_dir / "hdr_enfuse"
+    if hdr_dir.exists() or hdr_dir.is_symlink():
+        _apply_hdr_retention(
+            runtime,
+            hdr_dir,
+            runtime.project["sunset_score"]["non_sunset_retention_days"],
+        )
+    return SunsetScoreDecision(None, None, False, work_dir)
+
+
+def _apply_hdr_retention(runtime: TaskRuntime, hdr_dir: Path, days: int) -> None:
+    try:
+        marker = mark_hdr_for_deletion(hdr_dir)
+    except (OSError, TaskError) as exc:
+        raise TaskError(f"无法标记 HDR 目录 {hdr_dir}：{exc}") from exc
+    if days == 0:
+        process_deferred_hdr_deletions(hdr_dir, runtime.log, retention_days=0)
+    else:
+        runtime.log(f"已标记 HDR 照片目录延迟删除：{marker}；保留 {days} 天")
 
 
 def _summary(label: str, hdr_dir: Path, result: StoredScore, action: str) -> str:

@@ -27,19 +27,32 @@ class StreamingScoreSession:
         self.work_dir = work_dir
         self.hdr_dir = work_dir / "hdr_enfuse"
         self.label = label
+        self.scan_failure: str | None = None
 
     def scan(self) -> None:
-        if not self.hdr_dir.is_dir():
+        if not self.hdr_dir.is_dir() or self.hdr_dir.is_symlink() or self.scan_failure:
             return
-        self.client.scan(self.session_id, self.hdr_dir)
+        try:
+            self.client.scan(self.session_id, self.hdr_dir)
+        except ProcessError as exc:
+            self.scan_failure = str(exc)
+            return
         self.service.runtime.log(f"晚霞增量扫描已提交：{self.label}")
 
     def finish(self):
-        if not self.hdr_dir.is_dir() or self.hdr_dir.is_symlink():
-            raise TaskError(f"HDR 目录不存在或不安全：{self.hdr_dir}")
+        if self.hdr_dir.is_symlink():
+            raise TaskError(f"HDR 目录不安全：{self.hdr_dir}")
+        if not self.hdr_dir.is_dir():
+            return self.service.score_failed(
+                self.work_dir, self.label, f"HDR 目录不存在：{self.hdr_dir}"
+            )
+        self.scan()
+        if self.scan_failure:
+            return self.service.score_failed(
+                self.work_dir, self.label, self.scan_failure
+            )
         try:
-            self.scan()
             score_path = self.client.finalize(self.session_id)
         except ProcessError as exc:
-            self.service._fail(self.label, str(exc))
+            return self.service.score_failed(self.work_dir, self.label, str(exc))
         return self.service.apply_score_file(self.work_dir, self.label, score_path)

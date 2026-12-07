@@ -41,6 +41,7 @@ class StoredScore:
 
 @dataclass(frozen=True)
 class SunsetScoreDecision:
-    result: StoredScore
-    highest_path: Path
+    result: StoredScore | None
+    highest_path: Path | None
     retained_hdr: bool
+    work_dir: Path

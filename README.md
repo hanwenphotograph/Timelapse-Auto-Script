@@ -116,7 +116,7 @@ Use **测试文本和图片 (Test Text and Image)** to validate and save the for
 
 ### SunsetScore
 
-SunsetScore 0.12.0 or newer samples processed photos for sunset glow. The manager retains `hdr_enfuse` when it detects sunset glow. When scoring succeeds and finds no sunset glow, the manager uses `sunset_score.non_sunset_retention_days` to decide when to delete `hdr_enfuse`. The default of `0` deletes it immediately after the video and score notifications are ready. The setting also applies to directories already marked for deletion, counting from when they were marked. Scoring failures preserve the photos and fail the task safely. Install the CLI and prepare its resources from **包管理 (Package Management)**. Its Python package, inference runtime, models, and cache all stay under `.timelapse/dependencies/`.
+SunsetScore 0.12.0 or newer samples processed photos for sunset glow. If some samples fail, the manager uses the successful scores. It retains `hdr_enfuse` when it detects sunset glow. With no usable scores, it adds `-UNSCORED` to the batch folder and follows the same retention rule as a batch with no sunset glow. The `sunset_score.non_sunset_retention_days` setting defaults to `0`, which deletes `hdr_enfuse` immediately after video export and the scoring notification. The setting also applies to directories already marked for deletion, counting from when they were marked. Install the CLI and prepare its resources from **包管理 (Package Management)**. Its Python package, inference runtime, models, and cache all stay under `.timelapse/dependencies/`.
 
 After a managed date/time album receives a positive result, its time directory and outer date directory gain an `-Sx` suffix using the maximum sunset score. For example, score 3 renames `1900-01-01/0300-0900/` to `1900-01-01-S3/0300-0900-S3/`. When one date contains multiple positive albums, the date suffix uses the highest child score.
 
@@ -154,7 +154,7 @@ Changing the daily start applies to pending queues; changing to Immediate releas
 | `commands.bracketlapse_fallback` | Private fallback spelling or application-local path for Bracketlapse. |
 | `commands.sunsetscore` | SunsetScore private command name or application-local path. |
 | `sunset_score.interval` | Score every Nth processed photo. |
-| `sunset_score.non_sunset_retention_days` | Days to keep HDR photos after a successful score finds no sunset glow. Use a non-negative integer. The default is `0` (delete immediately). |
+| `sunset_score.non_sunset_retention_days` | Days to keep HDR photos in batches with no detected sunset glow or no usable scores. Use a non-negative integer. The default is `0` (delete immediately). |
 | `runtime.state_dir` / `runtime.tasks_dir` | Runtime state and task-definition locations. |
 | `runtime.poll_interval_seconds` | Worker control polling interval. |
 | `runtime.startup_probe_seconds` | Time allowed for a new worker to report startup. |
@@ -182,7 +182,7 @@ Changing the daily start applies to pending queues; changing to Immediate releas
 - Runtime state and logs are stored in `.timelapse/tasks/`.
 - Workflow executables, Python, Homebrew bottles, caches, and SunsetScore resources are stored in `.timelapse/dependencies/`.
 - Deleting task metadata does not delete captured photos or videos.
-- Cleanup rules can remove unreserved content from a task working directory. SunsetScore retention applies to `hdr_enfuse` after a successful score finds no sunset glow. Test the workflow with sample material first.
+- Cleanup rules can remove unreserved content from a task working directory. SunsetScore retention applies to `hdr_enfuse` in batches with no detected sunset glow or no usable scores. Test the workflow with sample material first.
 - Failed finite tasks preserve their captured source photos for recovery, even when failure cleanup was requested.
 
 ## Development

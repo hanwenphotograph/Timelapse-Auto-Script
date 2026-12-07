@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from timelapse_manager.album_naming import unscored_album_path
 from timelapse_manager.bracketlapse import parse_hdr_ready, parse_video_progress
 from timelapse_manager.errors import TaskError
 from timelapse_manager.runtime import TaskRuntime
@@ -34,6 +35,10 @@ class EternalBatchProcessor:
     def process(self, data: dict[str, Any]) -> bool:
         sequence = int(data["sequence"])
         batch_dir = Path(str(data["batch_dir"]))
+        if not batch_dir.exists():
+            unscored = unscored_album_path(batch_dir)
+            if unscored.is_dir() and not unscored.is_symlink():
+                batch_dir = unscored
         self.runtime.set_phase(
             "永续批次 HDR 处理", f"批次 {sequence}，目录 {batch_dir}"
         )

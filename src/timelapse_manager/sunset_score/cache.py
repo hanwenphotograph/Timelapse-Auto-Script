@@ -23,7 +23,6 @@ def validate_score_inventory(
     *,
     interval: int,
     application_version: str,
-    require_retry_safe: bool,
 ) -> Path:
     if score.application_version != application_version:
         raise CacheMismatchError(
@@ -50,8 +49,6 @@ def validate_score_inventory(
             raise CacheMismatchError(
                 f"样本 {sample.sample_index} 路径 {sample.photo!r} 与当前清单不一致"
             )
-    if require_retry_safe and score.failed_count and not score.has_sunset:
-        raise CacheMismatchError("缓存包含失败样本且未检测到晚霞")
     return _safe_sample_path(hdr_dir, score.highest.photo)
 
 

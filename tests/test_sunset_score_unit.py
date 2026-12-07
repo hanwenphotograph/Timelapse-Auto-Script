@@ -110,21 +110,21 @@ class SunsetScoreCacheTests(unittest.TestCase):
                 self.hdr_dir,
                 interval=1,
                 application_version="0.12.0",
-                require_retry_safe=True,
             )
 
-    def test_partial_negative_cache_is_not_retry_safe(self) -> None:
+    def test_partial_negative_cache_uses_successful_samples(self) -> None:
         self._images(3)
         path = run_fake_score(self.hdr_dir, "1,1,1", failed_indexes="2")
         score = read_score_file(path)
-        with self.assertRaisesRegex(CacheMismatchError, "失败样本"):
-            validate_score_inventory(
-                score,
-                self.hdr_dir,
-                interval=1,
-                application_version="0.12.0",
-                require_retry_safe=True,
-            )
+        highest = validate_score_inventory(
+            score,
+            self.hdr_dir,
+            interval=1,
+            application_version="0.12.0",
+        )
+        self.assertFalse(score.has_sunset)
+        self.assertEqual(score.successful_count, 2)
+        self.assertEqual(highest.name, "frame-0001.jpg")
 
     def test_partial_positive_cache_is_retry_safe(self) -> None:
         self._images(3)
@@ -136,7 +136,6 @@ class SunsetScoreCacheTests(unittest.TestCase):
             self.hdr_dir,
             interval=1,
             application_version="0.12.0",
-            require_retry_safe=True,
         )
 
         self.assertTrue(score.has_sunset)
@@ -152,7 +151,6 @@ class SunsetScoreCacheTests(unittest.TestCase):
                 self.hdr_dir,
                 interval=2,
                 application_version="0.12.0",
-                require_retry_safe=True,
             )
         (self.hdr_dir / "frame-0003.jpg").write_bytes(b"image")
         with self.assertRaisesRegex(CacheMismatchError, "图片总数"):
@@ -161,7 +159,6 @@ class SunsetScoreCacheTests(unittest.TestCase):
                 self.hdr_dir,
                 interval=1,
                 application_version="0.12.0",
-                require_retry_safe=True,
             )
 
     def test_service_reuses_cache_and_selects_first_highest(self) -> None:
@@ -187,8 +184,8 @@ class SunsetScoreCacheTests(unittest.TestCase):
         self.assertIn("复用有效缓存", "\n".join(runtime.logs))
 
     def test_negative_result_marks_hdr_directory_for_delayed_deletion(self) -> None:
-        self._images(1)
-        run_fake_score(self.hdr_dir, "1")
+        self._images(2)
+        run_fake_score(self.hdr_dir, "1,1", failed_indexes="2")
         runtime = CacheRuntime(retention_days=2)
         service = SunsetScoreService(
             runtime,  # type: ignore[arg-type]

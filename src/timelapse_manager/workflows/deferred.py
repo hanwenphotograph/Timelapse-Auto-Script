@@ -7,7 +7,7 @@ from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 
-from timelapse_manager.album_naming import date_album_path
+from timelapse_manager.album_naming import date_album_path, unscored_album_path
 from timelapse_manager.errors import TaskError
 from timelapse_manager.io_utils import now_iso
 from timelapse_manager.processing.schedule import processing_due_at
@@ -64,6 +64,9 @@ def enqueue_capture(runtime, spec, progress, preserve_names) -> str:
 def processing_work_dir(path: Path, auto_root: Path) -> Path:
     if path.is_dir():
         return path
+    unscored = unscored_album_path(path)
+    if unscored.is_dir() and not unscored.is_symlink():
+        return unscored
     # Earlier jobs may have added a sunset score to the shared date container.
     try:
         relative = path.relative_to(auto_root)
@@ -74,6 +77,9 @@ def processing_work_dir(path: Path, auto_root: Path) -> Path:
         candidate = date_album_path(auto_root, date_name) / relative.parts[1]
         if candidate.is_dir():
             return candidate
+        unscored = unscored_album_path(candidate)
+        if unscored.is_dir() and not unscored.is_symlink():
+            return unscored
     return path
 
 
