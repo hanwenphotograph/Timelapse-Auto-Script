@@ -23,6 +23,11 @@ PROJECT_GROUPS = (
                 "disk_space_warning_threshold_gb", "磁盘告警阈值（GB，0 关闭）", "float"
             ),
             Field("sunset_score.interval", "晚霞评分采样间隔（张）", "int"),
+            Field(
+                "sunset_score.non_sunset_retention_days",
+                "无晚霞 HDR 保留天数（0 立即删除）",
+                "int",
+            ),
         ),
     ),
     (

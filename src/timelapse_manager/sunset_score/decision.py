@@ -6,7 +6,10 @@ from pathlib import Path
 from typing import NoReturn, TYPE_CHECKING
 
 from timelapse_manager.errors import TaskError
-from timelapse_manager.maintenance import mark_hdr_for_deletion
+from timelapse_manager.maintenance import (
+    mark_hdr_for_deletion,
+    process_deferred_hdr_deletions,
+)
 from timelapse_manager.sunset_score.models import StoredScore, SunsetScoreDecision
 
 if TYPE_CHECKING:
@@ -28,11 +31,13 @@ def apply_score_result(
             f"{result.failed_count} 张采样照片评分失败且未检测到晚霞，结果不足以安全删图",
         )
 
-    action = (
-        "保留 hdr_enfuse"
-        if result.has_sunset
-        else "标记 hdr_enfuse，三日后删除"
-    )
+    retention_days = runtime.project["sunset_score"]["non_sunset_retention_days"]
+    if result.has_sunset:
+        action = "保留 hdr_enfuse"
+    elif retention_days:
+        action = f"标记 hdr_enfuse，保留 {retention_days} 天"
+    else:
+        action = "立即删除 hdr_enfuse"
     summary = _summary(label, hdr_dir, result, action)
     runtime.log(summary)
     runtime.webhook.notify("sunset-score-result", summary)
@@ -54,9 +59,13 @@ def apply_score_result(
             marker = mark_hdr_for_deletion(hdr_dir)
         except (OSError, TaskError) as exc:
             raise TaskError(f"无法标记无晚霞 HDR 目录 {hdr_dir}：{exc}") from exc
-        runtime.log(
-            f"未检测到晚霞，已标记 HDR 照片目录延迟删除：{marker}；三日后执行"
-        )
+        if retention_days == 0:
+            process_deferred_hdr_deletions(hdr_dir, runtime.log, retention_days=0)
+        else:
+            runtime.log(
+                f"未检测到晚霞，已标记 HDR 照片目录延迟删除：{marker}；"
+                f"保留 {retention_days} 天"
+            )
     return SunsetScoreDecision(result, highest_path, result.has_sunset)
 
 

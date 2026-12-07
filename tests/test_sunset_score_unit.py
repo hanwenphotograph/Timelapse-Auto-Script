@@ -12,6 +12,7 @@ from pathlib import Path
 from timelapse_manager.dependency_manager.paths import DependencyPaths
 from timelapse_manager.maintenance import (
     HDR_DELETION_MARKER,
+    mark_hdr_for_deletion,
     process_deferred_hdr_deletions,
 )
 from timelapse_manager.paths import AppPaths
@@ -68,7 +69,8 @@ class FakeWebhook:
 
 
 class CacheRuntime:
-    def __init__(self):
+    def __init__(self, retention_days: int = 0):
+        self.project = {"sunset_score": {"non_sunset_retention_days": retention_days}}
         self.webhook = FakeWebhook()
         self.logs: list[str] = []
         self.paths = AppPaths.discover(REPOSITORY)
@@ -187,7 +189,7 @@ class SunsetScoreCacheTests(unittest.TestCase):
     def test_negative_result_marks_hdr_directory_for_delayed_deletion(self) -> None:
         self._images(1)
         run_fake_score(self.hdr_dir, "1")
-        runtime = CacheRuntime()
+        runtime = CacheRuntime(retention_days=2)
         service = SunsetScoreService(
             runtime,  # type: ignore[arg-type]
             command_for(FAKE_SUNSET),
@@ -203,11 +205,12 @@ class SunsetScoreCacheTests(unittest.TestCase):
         marker = self.hdr_dir / HDR_DELETION_MARKER
         self.assertTrue(marker.exists())
 
-    def test_due_hdr_deletion_removes_only_hdr_directory(self) -> None:
+    def test_default_retention_applies_to_existing_three_day_markers(self) -> None:
         self._images(1)
+        now = datetime(2026, 1, 10, tzinfo=timezone.utc)
         marker = self.hdr_dir / HDR_DELETION_MARKER
         marker.write_text(
-            (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(),
+            (now + timedelta(days=2)).isoformat(),
             encoding="utf-8",
         )
         other_cache = self.work_dir / "other-cache"
@@ -215,11 +218,31 @@ class SunsetScoreCacheTests(unittest.TestCase):
         deleted = process_deferred_hdr_deletions(
             self.work_dir.parent,
             lambda _message: None,
+            retention_days=0,
+            now=now,
         )
 
         self.assertEqual(deleted, 1)
         self.assertFalse(self.hdr_dir.exists())
         self.assertTrue(other_cache.exists())
+
+    def test_hdr_remains_until_configured_retention_elapses(self) -> None:
+        self._images(1)
+        marked_at = datetime(2026, 1, 10, tzinfo=timezone.utc)
+        mark_hdr_for_deletion(self.hdr_dir, now=marked_at)
+        for elapsed, expected in (
+            (timedelta(days=2, seconds=-1), 0),
+            (timedelta(days=2), 1),
+        ):
+            with self.subTest(elapsed=elapsed):
+                deleted = process_deferred_hdr_deletions(
+                    self.work_dir,
+                    lambda _message: None,
+                    retention_days=2,
+                    now=marked_at + elapsed,
+                )
+                self.assertEqual(deleted, expected)
+                self.assertEqual(self.hdr_dir.exists(), not expected)
 
 
 if __name__ == "__main__":

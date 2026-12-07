@@ -28,6 +28,8 @@ commands:
 
 sunset_score:
   interval: 10
+  # 无晚霞的 HDR 中间图保留天数，0 表示评分完成后立即删除。
+  non_sunset_retention_days: 0
 
 runtime:
   state_dir: .timelapse

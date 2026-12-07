@@ -29,12 +29,37 @@ class ConfigAndStoreTests(unittest.TestCase):
         self.assertTrue(loaded.auto_root.is_absolute())
         self.assertEqual(loaded.project["commands"]["sunsetscore"], "sunsetscore")
         self.assertEqual(loaded.project["sunset_score"]["interval"], 10)
+        self.assertEqual(loaded.project["sunset_score"]["non_sunset_retention_days"], 0)
         self.assertEqual(loaded.webhook["enabled"], False)
 
     def test_invalid_sunset_score_interval_is_rejected(self) -> None:
         text = self.manager.read_text("project").replace("interval: 10", "interval: 0")
         with self.assertRaisesRegex(ConfigError, "sunset_score.interval"):
             self.manager.save_text("project", text)
+
+    def test_non_sunset_retention_defaults_for_old_configs_and_validates_days(
+        self,
+    ) -> None:
+        text = self.manager.read_text("project")
+        old_config = text.replace("  non_sunset_retention_days: 0\n", "")
+        self.manager.save_text("project", old_config)
+        self.assertEqual(
+            self.manager.load().project["sunset_score"]["non_sunset_retention_days"], 0
+        )
+        for value in ("-1", "1.5", "true", "'3'"):
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(
+                    ConfigError, "sunset_score.non_sunset_retention_days"
+                ),
+            ):
+                self.manager.save_text(
+                    "project",
+                    text.replace(
+                        "non_sunset_retention_days: 0",
+                        f"non_sunset_retention_days: {value}",
+                    ),
+                )
 
     def test_project_yaml_roundtrip(self) -> None:
         text = self.manager.read_text("project").replace(

@@ -60,7 +60,12 @@ class ManagerService:
         if current - self._last_deferred_hdr_cleanup < 60:
             return
         self._last_deferred_hdr_cleanup = current
-        process_deferred_hdr_deletions(self.config.auto_root, lambda _message: None)
+        retention_days = self.config.project["sunset_score"]["non_sunset_retention_days"]
+        process_deferred_hdr_deletions(
+            self.config.auto_root,
+            lambda _message: None,
+            retention_days=retention_days,
+        )
 
     def initialize(self) -> dict[str, str]:
         self.config_manager.ensure()

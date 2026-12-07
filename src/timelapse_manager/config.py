@@ -40,7 +40,7 @@ DEFAULT_PROJECT_CONFIG: dict[str, Any] = {
         "bracketlapse_fallback": "bracketlapse",
         "sunsetscore": "sunsetscore",
     },
-    "sunset_score": {"interval": 10},
+    "sunset_score": {"interval": 10, "non_sunset_retention_days": 0},
     "runtime": {
         "state_dir": ".timelapse",
         "tasks_dir": "config/tasks",
@@ -106,6 +106,9 @@ def validate_project_config(data: dict[str, Any]) -> None:
     interval = sunset_score.get("interval")
     if isinstance(interval, bool) or not isinstance(interval, int) or interval < 1:
         raise ConfigError("sunset_score.interval 必须是正整数")
+    retention_days = sunset_score.get("non_sunset_retention_days")
+    if type(retention_days) is not int or retention_days < 0:
+        raise ConfigError("sunset_score.non_sunset_retention_days 必须是非负整数")
 
     runtime = data.get("runtime")
     if not isinstance(runtime, dict):

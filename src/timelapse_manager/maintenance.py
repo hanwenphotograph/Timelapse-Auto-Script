@@ -12,7 +12,8 @@ from timelapse_manager.errors import TaskError
 
 LogCallback = Callable[[str], None]
 HDR_DELETION_MARKER = ".timelapse-hdr-enfuse-delete"
-HDR_DELETION_DELAY = timedelta(days=3)
+_LEGACY_HDR_DELETION_DELAY = timedelta(days=3)
+_MARKED_AT_PREFIX = "marked_at="
 
 
 def mark_hdr_for_deletion(
@@ -20,13 +21,15 @@ def mark_hdr_for_deletion(
     *,
     now: datetime | None = None,
 ) -> Path:
-    """Record a delayed deletion deadline inside an HDR directory."""
+    """Record when the scorer approved deletion of this HDR directory."""
     target = hdr_dir.expanduser().resolve()
     if target.name != "hdr_enfuse" or not target.is_dir() or hdr_dir.is_symlink():
         raise TaskError(f"HDR 目录不存在或不安全: {hdr_dir}")
-    deadline = (now or datetime.now(timezone.utc)) + HDR_DELETION_DELAY
+    marked_at = now or datetime.now(timezone.utc)
     marker = target / HDR_DELETION_MARKER
-    marker.write_text(deadline.isoformat(timespec="seconds") + "\n", encoding="utf-8")
+    if marker.is_symlink():
+        raise TaskError(f"HDR 删除标记不安全: {marker}")
+    marker.write_text(f"{_MARKED_AT_PREFIX}{marked_at.isoformat()}\n", encoding="utf-8")
     return marker
 
 
@@ -39,6 +42,7 @@ def process_deferred_hdr_deletions(
     root: Path,
     log: LogCallback,
     *,
+    retention_days: int,
     now: datetime | None = None,
 ) -> int:
     """Delete only due ``hdr_enfuse`` directories carrying our marker."""
@@ -54,28 +58,32 @@ def process_deferred_hdr_deletions(
         hdr_dir = marker.parent
         try:
             hdr_dir.resolve().relative_to(target_root)
-            deadline = _read_deletion_deadline(marker)
-        except (OSError, ValueError) as exc:
+            marked_at = _read_marked_at(marker)
+        except (OSError, ValueError, OverflowError) as exc:
             log(f"跳过无效 HDR 延迟删除标记 {marker}: {exc}")
             continue
-        if current < deadline:
+        if (current - marked_at).days < retention_days:
             continue
         try:
             shutil.rmtree(hdr_dir)
         except OSError as exc:
             log(f"延迟删除 HDR 目录失败 {hdr_dir}: {exc}")
             continue
-        log(f"已执行三日延迟删除，移除 HDR 照片目录：{hdr_dir}")
+        log(f"已删除无晚霞 HDR 照片目录：{hdr_dir}")
         deleted += 1
     return deleted
 
 
-def _read_deletion_deadline(marker: Path) -> datetime:
+def _read_marked_at(marker: Path) -> datetime:
     value = marker.read_text(encoding="utf-8").strip()
-    deadline = datetime.fromisoformat(value)
-    if deadline.tzinfo is None:
-        raise ValueError("删除截止时间缺少时区")
-    return deadline.astimezone(timezone.utc)
+    marked_at = datetime.fromisoformat(value.removeprefix(_MARKED_AT_PREFIX))
+    if marked_at.tzinfo is None:
+        raise ValueError("删除标记时间缺少时区")
+    marked_at = marked_at.astimezone(timezone.utc)
+    if value.startswith(_MARKED_AT_PREFIX):
+        return marked_at
+    # Old markers stored a deadline three days after the scoring decision.
+    return marked_at - _LEGACY_HDR_DELETION_DELAY
 
 
 def cleanup_work_directory(
@@ -98,7 +106,7 @@ def cleanup_work_directory(
     log(f"清理工作目录，仅保留: {', '.join(sorted(keep_set)) or '无'}")
     for entry in target.iterdir():
         if entry.name == "hdr_enfuse" and has_hdr_deletion_marker(entry):
-            log(f"保留: {entry}（已标记为三日后删除）")
+            log(f"保留: {entry}（已标记，等待达到保留天数）")
             continue
         if entry.name in keep_set:
             log(f"保留: {entry}")
