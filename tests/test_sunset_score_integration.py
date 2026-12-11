@@ -19,7 +19,7 @@ class SunsetScoreIntegrationTests(SunsetScoreIntegrationTestCase):
         self.assertTrue((work_dir / "hdr_video" / "timelapse.mp4").exists())
         self.assertFalse((work_dir / "hdr_enfuse").exists())
         self.assertIn("晚霞评分已自动启用", log)
-        self.assertLess(log.index("晚霞增量扫描完成"), log.index("Creating video"))
+        self.assertLess(log.index("Creating video"), log.index("晚霞增量扫描完成"))
         self.assertLess(
             log.index("Creating video"),
             log.index("已删除无晚霞 HDR 照片目录"),
@@ -148,9 +148,7 @@ class SunsetScoreIntegrationTests(SunsetScoreIntegrationTestCase):
         ]
         self.assertTrue(scored_albums)
 
-    def test_standby_scores_before_capture_finishes_and_reuses_model(
-        self,
-    ) -> None:
+    def test_standby_scores_once_after_capture_and_video(self) -> None:
         events = self.root / "model-events.txt"
         state, _work_dir, log = self._run_scheduled(
             {
@@ -167,16 +165,26 @@ class SunsetScoreIntegrationTests(SunsetScoreIntegrationTestCase):
             log.index("[bracketlapse-standby] Fusing"),
             log.index("Scheduled end time"),
         )
-        self.assertLess(log.index("晚霞增量扫描完成"), log.index("Creating video"))
+        self.assertLess(
+            log.index("camera-timelapse 已退出，退出码=0"),
+            log.index("启动 sunsetscore-resident:"),
+        )
+        self.assertLess(
+            log.index("bracketlapse-standby 已退出，退出码=0"),
+            log.index("启动 sunsetscore-resident:"),
+        )
+        self.assertLess(
+            log.index("sunsetscore-resident 已退出，退出码=0"),
+            log.index("晚霞评分结果"),
+        )
         event_lines = events.read_text(encoding="utf-8").splitlines()
         self.assertEqual(event_lines.count("model-start"), 1)
-        self.assertGreaterEqual(
-            sum(line.startswith("score:") for line in event_lines), 1
-        )
+        self.assertEqual(event_lines[-1], "model-close")
+        self.assertEqual(sum(line.startswith("score:") for line in event_lines), 5)
 
-    def test_eternal_batches_share_one_score_model(self) -> None:
+    def test_eternal_batches_release_the_model_between_batches(self) -> None:
         events = self.root / "eternal-model-events.txt"
-        task = self.service.create_task("永续模型复用", "eternal")
+        task = self.service.create_task("永续批次评分", "eternal")
         definition = self.service.store.load(task["id"])
         definition["environment"] = {
             "FAKE_CAMERA_ROUNDS": "10",
@@ -199,9 +207,10 @@ class SunsetScoreIntegrationTests(SunsetScoreIntegrationTestCase):
 
         self.assertEqual(state["status"], "completed", state)
         event_lines = events.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(event_lines.count("model-start"), 1)
-        self.assertGreaterEqual(
-            sum(line.startswith("score:") for line in event_lines), 2
+        model_events = [line for line in event_lines if line.startswith("model-")]
+        self.assertGreaterEqual(len(model_events), 6)
+        self.assertEqual(
+            model_events, ["model-start", "model-close"] * (len(model_events) // 2)
         )
 
 

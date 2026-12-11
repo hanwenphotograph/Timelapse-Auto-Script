@@ -351,7 +351,6 @@ class TaskRuntime:
         )
 
     def close(self) -> None:
-        self.sunset_score.close()
         self.terminate_all()
         for handler in list(self._logger.handlers):
             handler.flush()

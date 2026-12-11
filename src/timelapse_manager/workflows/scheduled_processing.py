@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
 
 from timelapse_manager.child_process import ManagedChild
 from timelapse_manager.runtime import HardStopRequested, TaskRuntime
@@ -22,13 +21,11 @@ class ScheduledProcessing:
         runtime: TaskRuntime,
         spec: WorkSpec,
         progress: CaptureProgress,
-        on_hdr_ready: Callable[[], None] | None,
         environment: dict[str, str],
     ) -> None:
         self.runtime = runtime
         self.spec = spec
         self.progress = progress
-        self.on_hdr_ready = on_hdr_ready
         self.environment = environment
         configured = runtime.task["processing"].get("group_size")
         self.group_size = int(
@@ -134,7 +131,6 @@ class ScheduledProcessing:
             on_line=bracket_output_handler(
                 self.runtime,
                 self.spec,
-                self.on_hdr_ready,
                 progress=self.progress,
                 child_role=role,
             ),

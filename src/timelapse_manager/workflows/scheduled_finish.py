@@ -23,7 +23,6 @@ class ScheduledFinisher:
         self,
         spec: WorkSpec,
         success: bool,
-        score_session: Any = None,
         *,
         capture_started: bool = True,
         preserve_names: frozenset[str] = frozenset(),
@@ -35,12 +34,8 @@ class ScheduledFinisher:
             score_attempted = self.runtime.sunset_score.enabled
             protect_hdr = score_attempted
             try:
-                score_decision = (
-                    score_session.finish()
-                    if score_session is not None
-                    else self.runtime.sunset_score.process(
-                        spec.work_dir, spec.score_label
-                    )
+                score_decision = self.runtime.sunset_score.process(
+                    spec.work_dir, spec.score_label
                 )
             except TaskError as exc:
                 self.runtime.log(f"{spec.label}延时摄影晚霞评分失败: {exc}")

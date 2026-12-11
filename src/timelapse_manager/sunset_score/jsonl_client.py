@@ -72,7 +72,7 @@ class SunsetScoreJsonlClient:
         if child is None or child.poll() is not None:
             return
         try:
-            self._send("close", wait=True)
+            self._send("close", wait=False)
             child.wait(timeout=5)
         except (ProcessError, subprocess.TimeoutExpired):
             child.terminate()
@@ -122,6 +122,7 @@ class SunsetScoreJsonlClient:
             )
             deadline = time.monotonic() + timeout
             while not self._ready:
+                self.runtime.poll_controls()
                 if self._disabled_reason:
                     raise SunsetScoreProtocolError(self._disabled_reason)
                 if self.runtime.hard_stop.is_set():
@@ -152,6 +153,7 @@ class SunsetScoreJsonlClient:
                 if response is not None:
                     return response
                 self._condition.wait(timeout=self.runtime.poll_interval)
+            self.runtime.poll_controls()
             if self.runtime.hard_stop.is_set():
                 raise SunsetScoreProtocolError("任务已停止")
             code = child.poll()

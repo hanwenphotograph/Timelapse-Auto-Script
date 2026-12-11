@@ -76,16 +76,10 @@ class ScheduledWorkflow:
             "BRACKLAPSE_RUN_START_AT": spec.start_at,
             "BRACKLAPSE_RUN_END_AT": spec.end_at,
         }
-        score_session = (
-            self.runtime.sunset_score.start_stream(spec.work_dir, spec.score_label)
-            if realtime
-            else None
-        )
         processing = ScheduledProcessing(
             self.runtime,
             spec,
             capture_progress,
-            score_session.scan if score_session else None,
             env,
         )
         if realtime:
@@ -93,7 +87,6 @@ class ScheduledWorkflow:
                 return self.finisher.finish(
                     spec,
                     False,
-                    score_session,
                     capture_started=False,
                     preserve_names=preserve_names,
                 )
@@ -160,7 +153,6 @@ class ScheduledWorkflow:
         return self.finisher.finish(
             spec,
             success,
-            score_session,
             capture_started=capture_progress.started,
             preserve_names=preserve_names,
         )

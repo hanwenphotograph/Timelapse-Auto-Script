@@ -91,7 +91,6 @@ def camera_output_handler(
 def bracket_output_handler(
     runtime: TaskRuntime,
     spec: WorkSpec,
-    on_hdr_ready: Callable[[], None] | None = None,
     *,
     progress: CaptureProgress | None = None,
     child_role: str = "bracketlapse-standby",
@@ -116,8 +115,6 @@ def bracket_output_handler(
                 stage="hdr",
                 phase="HDR处理",
             )
-            if on_hdr_ready is not None:
-                on_hdr_ready()
         if "Fusing " in line and not enfuse_started:
             enfuse_started = True
             runtime.set_phase("HDR 融合", str(spec.work_dir))

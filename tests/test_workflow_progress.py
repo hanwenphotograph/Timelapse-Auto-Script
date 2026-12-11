@@ -68,11 +68,9 @@ class WorkflowProgressTests(unittest.TestCase):
         hdr_dir.mkdir()
         image = hdr_dir / "frame-0001.jpg"
         image.write_bytes(b"image")
-        ready = Mock()
         handle = bracket_output_handler(
             self.runtime,
             self.spec,
-            ready,
             progress=self.progress,
             child_role="bracketlapse-standby",
         )
@@ -94,7 +92,6 @@ class WorkflowProgressTests(unittest.TestCase):
             stage="hdr",
             phase="HDR处理",
         )
-        ready.assert_called_once_with()
 
     def test_video_event_switches_main_and_child_stage(self) -> None:
         output = self.work_dir / "hdr_video" / "timelapse.mp4"

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-import threading
 from typing import TYPE_CHECKING
 
 from timelapse_manager.errors import ProcessError, TaskError
@@ -26,7 +25,6 @@ from timelapse_manager.sunset_score.score_file import (
     ScoreFileError,
     read_score_file,
 )
-from timelapse_manager.sunset_score.streaming import StreamingScoreSession
 
 if TYPE_CHECKING:
     from timelapse_manager.runtime import TaskRuntime
@@ -51,34 +49,11 @@ class SunsetScoreService:
             )
         else:
             self.availability = SunsetScoreAvailability(reason="任务未启用后期处理")
-        self._session_lock = threading.Lock()
-        self._session_sequence = 0
-        self._client = None
-        if self.availability.enabled:
-            assert self.availability.version is not None
-            self._client = SunsetScoreJsonlClient(
-                runtime,
-                self.availability.command,
-                interval=interval,
-                application_version=self.availability.version,
-            )
         self._log_availability()
 
     @property
     def enabled(self) -> bool:
         return self.availability.enabled
-
-    def start_stream(self, work_dir: Path, label: str) -> StreamingScoreSession | None:
-        if not self.enabled or self._client is None:
-            return None
-        with self._session_lock:
-            self._session_sequence += 1
-            session_id = f"{self.runtime.task_id}-{self._session_sequence}"
-        return StreamingScoreSession(self, self._client, session_id, work_dir, label)
-
-    def close(self) -> None:
-        if self._client is not None:
-            self._client.close()
 
     def process(self, work_dir: Path, label: str) -> SunsetScoreDecision | None:
         if not self.enabled:
@@ -99,22 +74,25 @@ class SunsetScoreService:
 
         if hdr_dir.is_symlink():
             raise TaskError(f"HDR 目录不安全：{hdr_dir}")
-        command = [
-            *self.availability.command,
-            str(hdr_dir),
-            "--interval",
-            str(self.interval),
-        ]
-        if score_path.exists():
-            command.append("--force")
         try:
-            child = self.runtime.spawn("sunsetscore", command, cwd=work_dir)
-            code = self.runtime.wait_child(child)
+            score_path = self._score_directory(hdr_dir)
         except ProcessError as exc:
             return self.score_failed(work_dir, label, str(exc))
-        if code != 0:
-            return self.score_failed(work_dir, label, f"SunsetScore 退出码为 {code}")
         return self.apply_score_file(work_dir, label, score_path)
+
+    def _score_directory(self, hdr_dir: Path) -> Path:
+        assert self.availability.version is not None
+        client = SunsetScoreJsonlClient(
+            self.runtime,
+            self.availability.command,
+            interval=self.interval,
+            application_version=self.availability.version,
+        )
+        try:
+            client.scan(self.runtime.task_id, hdr_dir)
+            return client.finalize(self.runtime.task_id)
+        finally:
+            client.close()
 
     def apply_score_file(
         self, work_dir: Path, label: str, score_path: Path

@@ -94,13 +94,11 @@ def run_processing(runtime) -> None:
         raise TaskError(f"待处理素材目录不存在，已保留队列记录: {spec.work_dir}")
     runtime.set_main_stage("waiting_processing")
     runtime.set_phase("开始集中处理照片", str(spec.work_dir))
-    score_session = runtime.sunset_score.start_stream(spec.work_dir, spec.score_label)
     progress = CaptureProgress(started=data["capture_started"], rounds=data["rounds"])
     processing = ScheduledProcessing(
         runtime,
         spec,
         progress,
-        score_session.scan if score_session else None,
         {
             "BRACKLAPSE_RUN_DATE": spec.start_date,
             "BRACKLAPSE_RUN_START_AT": spec.start_at,
@@ -111,7 +109,6 @@ def run_processing(runtime) -> None:
     success = ScheduledFinisher(runtime).finish(
         spec,
         success,
-        score_session,
         capture_started=progress.started,
         preserve_names=frozenset(data["preserve_names"]),
     )
